@@ -19,13 +19,23 @@ function valid(p){
     !/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(p.name) && Number.isInteger(p.icon) &&
     p.icon>=0 && p.icon<=5 && Number.isSafeInteger(p.total) && p.total>=0 && p.total<=2**51);
 }
-export async function openBox(raw,box,time){
-  if(!/^[\w-]{720}$/.test(box)||!Number.isSafeInteger(time)) throw Error();
+export async function credential(raw){
+  if(!/^[\w-]{43}$/.test(raw)||url64(bytes(raw))!==raw)throw Error('Invalid key');
   const key=await crypto.subtle.importKey('raw',bytes(raw),'AES-GCM',false,['decrypt']);
+  return {key,id:await idFor(raw)};
+}
+export async function openBox(access,box,time,personal=false){
+  if(!/^[\w-]{720}$/.test(box)||!Number.isSafeInteger(time)) throw Error();
+  const {key,id}=typeof access==='string'?await credential(access):access;
   const block=bytes(box);
   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:block.slice(0,12),
-    additionalData:utf8.encode(time+'.'+await idFor(raw))},key,block.slice(12));
+    additionalData:utf8.encode((personal?'lifetime-v1:':'')+time+'.'+id)},key,block.slice(12));
   const data=JSON.parse(new TextDecoder().decode(plain));
+  if(personal){
+    if(Object.keys(data).sort().join()!=='checked,tokens'||!Number.isSafeInteger(data.tokens)||
+       data.tokens<0||!Number.isSafeInteger(data.checked)||data.checked<=0||data.checked>time+1000)throw Error();
+    return data;
+  }
   if(!['waiting','paired'].includes(data.state)||!valid(data.a)||!valid(data.b))throw Error();
   return data;
 }

@@ -18,9 +18,10 @@
     <p>Compare all-time Codex tokens with your teammate.</p>
     <label for="code">Viewer or invitation code</label>
     <input id="code" type="password" autocapitalize="off" spellcheck="false" maxlength="60" required placeholder="TRV1-… or TR1-…" autocomplete="off">
+    <label class="remember"><input id="remember" type="checkbox"> Stay signed in on this device</label>
     <button class="primary" id="go">Open leaderboard <span>→</span></button>
     <details><summary>Where’s my code?</summary><p>In Token Rally on Windows, choose Web board. You can also use the original invitation from your teammate. Joining the race still happens in the desktop app.</p></details>
-    <p class="fine">Your browser decrypts the scores. Your code stays in this tab.</p>
+    <p class="fine">Use a trusted browser. Lock board removes saved access from this browser.</p>
   </form>
 </section>
 <section id="board" hidden>
@@ -28,7 +29,7 @@
   <div class="banner"><div><small>CODEX &nbsp; / &nbsp; ALL TIME</small><h2 id="sum"></h2><p id="result"></p></div><img src="/rally.png" alt=""></div>
   <div id="racers"></div>
   <div class="row"><p class="fine" id="status" role="status"></p></div>
-  <details><summary>How scores update</summary><p>The host’s desktop app relays the last shared Codex totals while running. This tab checks every minute. Share an updated score in the desktop app or enable automatic sharing there. Private history, Claude usage and reminders stay on each computer.</p></details>
+  <details><summary>How scores update</summary><p>The Windows tray app sends encrypted updates even with the browser closed. This page checks every minute. Only the host’s connected browser can read the separate Codex lifetime counter. The standings use each computer’s last shared score. Claude usage, history and reminders stay on each computer.</p></details>
 </section>
 <p id="error" role="alert"></p>
 <noscript>Turn on JavaScript to decrypt your leaderboard locally.</noscript>

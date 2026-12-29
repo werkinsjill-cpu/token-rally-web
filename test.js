@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes,createCipheriv,createHmac,sign} from 'node:crypto';
-import {viewer,idFor,openBox} from './score.js';
+import {viewer,idFor,openBox,credential} from './score.js';
 import {server} from './server.js';
 
 test('only the host can publish and only viewers can decrypt',async t=>{
@@ -34,4 +34,29 @@ test('only the host can publish and only viewers can decrypt',async t=>{
   const result=await (await get(id)).json();
   assert.deepEqual(await openBox(raw,result.box,result.time),test);
   await assert.rejects(openBox(raw,result.box,result.time+1));
+  const personal=await credential(randomBytes(32).toString('base64url'));
+  assert.equal(personal.key.extractable,false);
+  assert.deepEqual(personal.key.usages,['decrypt']);
+  const secret=randomBytes(32);
+  const auth=await credential(secret.toString('base64url'));
+  const nonce=randomBytes(12),aes=createCipheriv('aes-256-gcm',secret,nonce);
+  const tag='lifetime-v1:';
+  const prefix=ts+'.'+auth.id;
+  aes.setAAD(Buffer.from(tag+prefix));
+  const sample={checked:ts,tokens:8900000100};
+  const encrypted=Buffer.concat([nonce,aes.update(JSON.stringify(sample).padEnd(512)),aes.final(),aes.getAuthTag()]).toString('base64url');
+  const payload=prefix+'.'+encrypted;
+  const personalSig=sign(null,Buffer.from(tag+payload),privateKey).toString('base64url');
+  const write={method:'PUT',body:payload,headers:{'x-rally-signature':personalSig}};
+  assert.equal((await req('/api/board',write)).status,403);
+  assert.equal((await req('/api/lifetime',write)).status,204);
+  assert.equal((await req('/api/lifetime',write)).status,409);
+  const readPrivate=x=>req('/api/lifetime',{method:'POST',headers:{'x-rally-view':x}});
+  assert.equal((await readPrivate(id)).status,404);
+  assert.equal((await get(auth.id)).status,404);
+  const priv=await (await readPrivate(auth.id)).json();
+  assert.deepEqual(await openBox(structuredClone(auth),priv.box,priv.time,true),sample);
+  await assert.rejects(openBox(raw,priv.box,priv.time,true));
+  await assert.rejects(openBox(auth,priv.box,priv.time,false));
+  assert.deepEqual(await openBox(raw,result.box,result.time),test);
 });

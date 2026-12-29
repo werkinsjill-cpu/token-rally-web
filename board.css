@@ -21,6 +21,8 @@ small{font-size:11px;font-weight:750;letter-spacing:1.6px;color:var(--accent)}
 h1,h2{font:700 clamp(30px,4vw,38px)/1.2 Space,sans-serif;margin:6px 0;letter-spacing:-1.7px}
 p{color:var(--dim);margin:6px 0}
 label{display:block;margin:24px 0 7px;font-size:14px;font-weight:600}
+.remember{display:flex;align-items:center;gap:9px;margin:14px 0;font-size:13px;cursor:pointer}
+.remember input{width:16px;height:16px;margin:0;accent-color:var(--accent)}
 input,.primary{display:block;width:100%;padding:14px;font-size:16px}
 .primary{color:white;background:#5245e5;border:none;margin-top:12px}
 .primary span{margin-left:6px}

@@ -1,64 +1,90 @@
-import { viewer, idFor, openBox } from './score.js';
+import { viewer, credential, openBox } from './score.js';
 const el=id=>document.getElementById(id);
 const fmt=n=>n.toLocaleString('en-US');
-let raw='', serial=0;
-// A private, tab-specific channel from the desktop. Only the browser draws
-// the account number. Nothing from this handler goes into a network request.
-const [entry,launchId]=location.hash.slice(1).split('.');
-if(location.hash) history.replaceState(null,'','/');
-if(entry) {
-  sessionStorage.removeItem('localCount');
-  sessionStorage.removeItem('localId');
-  if(/^TRV1-[\w-]{43}$/.test(entry)&&/^[0-9a-f-]{36}$/.test(launchId||'')) sessionStorage.localId=launchId;
+let access=null,serial=0,personal=null,remembered=false;
+const [entry,legacyId]=location.hash.slice(1).split('.');
+if(location.hash)history.replaceState(null,'','/');
+let launch=/^connect-[a-f0-9-]{36}$/.test(entry)?entry:'';
+const signout=new BroadcastChannel('rally-lock-v1');
+
+// Structured cloning stores non-extractable, decrypt-only keys. No invitation,
+// provider credentials, plaintext counts, or host signing key are persisted.
+async function vault(action,value){
+  const db=await new Promise((resolve,reject)=>{
+    const req=indexedDB.open('rally-viewer',1);
+    req.onupgradeneeded=()=>req.result.createObjectStore('sessions');
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+  });
+  try{
+    return await new Promise((resolve,reject)=>{
+      const tx=db.transaction('sessions',action==='read'?'readonly':'readwrite');
+      const store=tx.objectStore('sessions');
+      const req=action==='read'?store.get('current'):action==='forget'?store.clear():store.put(value,'current');
+      tx.oncomplete=()=>resolve(req.result);
+      tx.onabort=()=>reject(tx.error);
+    });
+  }finally{db.close();}
 }
-let latestBoard=null;
-function banner(){
-  if(!latestBoard) return;
-  const local=JSON.parse(sessionStorage.getItem('localCount')||'null');
+let queue=Promise.resolve();
+function persist(action,value){
+  const job=queue.then(()=>vault(action,value));
+  queue=job.catch(()=>{});
+  return job;
+}
+function showEmpty(){
+  el('login').hidden=true;
+  el('lock').hidden=el('board').hidden=false;
+  el('racers').replaceChildren();
+  el('status').textContent='Waiting for a signed update from the Windows tray app.';
+  document.querySelector('.banner small').textContent='CODEX  /  PRIVATE BOARD';
+  el('sum').textContent='Connecting…';
+  el('result').textContent='Your browser will retry automatically.';
+}
+function banner(data){
   const heading=document.querySelector('.banner small');
-  if(local && sessionStorage.localId && Number.isSafeInteger(local.tokens)){
+  if(personal){
     heading.textContent='CODEX  /  LIFETIME TOKENS';
-    el('sum').textContent=fmt(local.tokens);
-    el('result').textContent='Whole account · Private · '+new Date(local.checked).toLocaleTimeString();
+    el('sum').textContent=fmt(personal.tokens);
+    el('result').textContent='Whole account · Private · '+new Date(personal.checked).toLocaleString();
+  }else if(access.personal){
+    heading.textContent='CODEX  /  LIFETIME TOKENS';
+    el('sum').textContent='Updating…';
+    el('result').textContent='Waiting for the tray app to check Codex.';
   }else{
     heading.textContent='CODEX  /  ALL TIME';
-    const {a,b,state}=latestBoard;
+    const {a,b,state}=data;
     el('sum').textContent=state==='waiting'?'Invite pending':a&&b?'Shared standings':'Ready to race';
     el('result').textContent=state==='waiting'?'Join in the desktop app to start sharing.':
       a&&b?'Ranked by shared tokens on each computer.':'Waiting for both shared scores.';
   }
 }
-window.addEventListener('message',e=>{
-  if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(e.origin)||!sessionStorage.localId||
-     e.data?.type!=='rally-lifetime'||e.data.id!==sessionStorage.localId)return;
-  const {tokens,checked}=e.data;
-  if(tokens===null)sessionStorage.removeItem('localCount');
-  else if(Number.isSafeInteger(tokens)&&tokens>=0&&Number.isSafeInteger(checked))
-    sessionStorage.localCount=JSON.stringify({tokens,checked});
-  banner();
-});
 function theme(dark){
   document.documentElement.classList.toggle('dark',dark);
   el('theme').setAttribute('aria-pressed',dark);
 }
 theme(localStorage.theme ? localStorage.theme==='dark' : matchMedia('(prefers-color-scheme: dark)').matches);
 el('theme').onclick=()=>{theme(!document.documentElement.classList.contains('dark'));localStorage.theme=document.documentElement.className||'light';};
-function lock(){
-  latestBoard=null;
-  sessionStorage.removeItem('localId');sessionStorage.removeItem('localCount');
-  ++serial;raw='';sessionStorage.removeItem('view');
+function clearSession(){
+  access=null;personal=null;launch='';remembered=false;++serial;
+  for(const k of ['localId','localCount','view'])sessionStorage.removeItem(k);
   el('board').hidden=el('lock').hidden=true;
   el('racers').replaceChildren();
   for(const id of ['sum','result','status','error']) el(id).textContent='';
   el('login').hidden=false;el('go').disabled=false;
 }
-el('lock').onclick=lock;
+signout.onmessage=()=>clearSession();
+el('lock').onclick=async()=>{
+  clearSession();
+  signout.postMessage('lock');
+  try{await persist('forget');}
+  catch{el('error').textContent='Clear site data for this site to remove saved access.';}
+};
 function display(data,time){
   const racers=[data.a,data.b].filter(Boolean).sort((a,b)=>b.total-a.total);
   const [a,b]=racers;
   const waiting=data.state==='waiting';
-  latestBoard=data;
-  banner();
+  banner(data);
   el('racers').replaceChildren();
   for(let i=0;i<2;i++){
     const person=racers[i];
@@ -74,36 +100,92 @@ function display(data,time){
   el('status').textContent=lead+'  ·  Encrypted  ·  Last host update '+new Date(time).toLocaleTimeString()+'  ·  Checks every minute';
   el('board').hidden=el('lock').hidden=false;el('login').hidden=true;
 }
+async function read(route,auth){
+  if(!auth)return null;
+  const r=await fetch('/api/'+route,{method:'POST',headers:{'X-Rally-View':auth.id},signal:AbortSignal.timeout(25000)});
+  if(r.status===404)return null;
+  if(!r.ok)throw Error();
+  const {box,time}=await r.json();
+  return {data:await openBox(auth,box,time,route==='lifetime'),time};
+}
 async function update(){
+  if(!access)return;
   const n=++serial;
-  if(!raw) return;
   el('go').disabled=el('refresh').disabled=true;
   el('error').textContent='';
   try{
-    const r=await fetch('/api/board',{method:'POST',headers:{'X-Rally-View':await idFor(raw)},signal:AbortSignal.timeout(20000)});
+    const [shared,own]=await Promise.allSettled([read('board',access.board),read('lifetime',access.personal)]);
     if(n!==serial)return;
-    if(r.status===404){
-      lock();
-      el('error').textContent='Board unavailable. Check your code and make sure the host app is running. After a restart, allow two minutes for the next update.';
+    const board=shared.value,privateData=own.value;
+    personal=privateData?.data||null;
+    if(!board&&!privateData){
+      if(!remembered){
+        clearSession();
+        el('error').textContent='Couldn’t open this board. Check the code and make sure the host is running.';
+      }else{
+        showEmpty();
+        el('error').textContent='No current update. Check the tray app or use Lock board to switch codes.';
+      }
       return;
     }
-    if(!r.ok)throw Error();
-    const {box,time}=await r.json();
-    const data=await openBox(raw,box,time);
+    if(!remembered && el('remember').checked){
+      try{await persist('save',access);if(n!==serial)return;remembered=true;sessionStorage.removeItem('view');}
+      catch{el('error').textContent='Your browser could not save this sign-in.';}
+    }
     if(n!==serial)return;
-    sessionStorage.view=raw;
-    display(data,time);
-  }catch{
-    if(n===serial) el('error').textContent='Couldn’t verify a fresh update. Check your connection and retry.';
-  }finally{if(n===serial) el('go').disabled=el('refresh').disabled=false;}
+    if(board)display(board.data,board.time);
+    else{
+      showEmpty();banner({});
+      el('status').textContent='Personal counter connected · Shared standings unavailable';
+    }
+    if(access.personal&&!personal)el('error').textContent='Waiting for a private update. The tray app checks Codex every two minutes.';
+  }finally{if(n===serial)el('go').disabled=el('refresh').disabled=false;}
 }
-async function login(code){
-  try{raw=await viewer(code.trim());await update();}
-  catch{el('error').textContent='Check the full viewer or invitation code.';}
+async function login(code,privateKey='',trusted=false){
+  const n=++serial;
+  try{
+    const board=code?await credential(await viewer(code.trim())):null;
+    const own=privateKey?await credential(privateKey):null;
+    if(n!==serial||(!board&&!own))return;
+    access={board,personal:own};
+    remembered=trusted;
+    if(trusted){
+      showEmpty();
+      try{await persist('save',access);}
+      catch{el('error').textContent='Could not remember your browser. Enable site storage.';}
+      if(n!==serial)return;
+    }else if(code)sessionStorage.view=await viewer(code.trim());
+    await update();
+  }catch{if(n===serial)el('error').textContent='Check the full viewer or invitation code.';}
 }
 el('unlock').onsubmit=e=>{e.preventDefault();const code=el('code').value;el('code').value='';login(code);};
 el('refresh').onclick=update;
-setInterval(()=>{if(raw&&!document.hidden)update();},60000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&raw)update();});
-if(entry.startsWith('TRV1-'))login(entry);
-else if(sessionStorage.view) login('TRV1-'+sessionStorage.view);
+setInterval(()=>{if(access&&!document.hidden)update();},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&access)update();});
+window.addEventListener('message',event=>{
+  if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(event.origin))return;
+  const msg=event.data;
+  if(launch && msg?.type==='rally-connect'&&msg.id===launch&&/^[\w-]{43}$/.test(msg.personal)){
+    launch='';
+    event.ports[0]?.postMessage('received');
+    sessionStorage.removeItem('view');
+    login(msg.code,msg.personal,true);
+  }else if(legacyId&&msg?.type==='rally-lifetime'&&msg.id===legacyId&&access&&!access.personal&&Number.isSafeInteger(msg.tokens)){
+    personal=msg;banner({});
+  }
+});
+async function restore(){
+  if(launch){
+    el('error').textContent='Connecting to Token Rally on this PC…';
+    return;
+  }
+  if(entry.startsWith('TRV1-'))return login(entry);
+  const n=serial;
+  const saved=await persist('read').catch(()=>null);
+  if(n!==serial)return;
+  if(saved?.board||saved?.personal){
+    access=saved;remembered=true;showEmpty();await update();
+  }else if(sessionStorage.view)login('TRV1-'+sessionStorage.view);
+}
+restore();
+
