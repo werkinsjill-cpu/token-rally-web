@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Token Rally · Leaderboard</title>
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/board.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header><div><strong><img src="/logo.svg" width="36" height="36" alt="">Token Rally</strong>
+<div class="tools"><button id="theme" aria-label="Toggle color theme">◐</button><button id="lock" hidden>Lock board</button></div></div></header>
+<main>
+<section id="login">
+  <img src="/rally.png" class="track" alt="Two racing cars heading for a checkered flag">
+  <form id="unlock" autocomplete="off">
+    <small>PRIVATE LEADERBOARD</small>
+    <h1>Open your rally</h1>
+    <p>Compare all-time Codex tokens with your teammate.</p>
+    <label for="code">Viewer or invitation code</label>
+    <input id="code" type="password" autocapitalize="off" spellcheck="false" maxlength="60" required placeholder="TRV1-… or TR1-…" autocomplete="off">
+    <button class="primary" id="go">Open leaderboard <span>→</span></button>
+    <details><summary>Where’s my code?</summary><p>In Token Rally on Windows, choose Web board. You can also use the original invitation from your teammate. Joining the race still happens in the desktop app.</p></details>
+    <p class="fine">Your browser decrypts the scores. Your code stays in this tab.</p>
+  </form>
+</section>
+<section id="board" hidden>
+  <div class="row"><h1>Leaderboard</h1><button id="refresh">↻ &nbsp; Refresh</button></div>
+  <div class="banner"><div><small>CODEX &nbsp; / &nbsp; ALL TIME</small><h2 id="sum"></h2><p id="result"></p></div><img src="/rally.png" alt=""></div>
+  <div id="racers"></div>
+  <div class="row"><p class="fine" id="status" role="status"></p></div>
+  <details><summary>How scores update</summary><p>The host’s desktop app relays the last shared Codex totals while running. This tab checks every minute. Share an updated score in the desktop app or enable automatic sharing there. Private history, Claude usage and reminders stay on each computer.</p></details>
+</section>
+<p id="error" role="alert"></p>
+<noscript>Turn on JavaScript to decrypt your leaderboard locally.</noscript>
+</main>
+</body></html>

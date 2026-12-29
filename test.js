@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,randomBytes,createCipheriv,createHmac,sign} from 'node:crypto';
+import {viewer,idFor,openBox} from './score.js';
+import {server} from './server.js';
+
+test('only the host can publish and only viewers can decrypt',async t=>{
+  const {publicKey,privateKey}=generateKeyPairSync('ed25519');
+  const s=server(publicKey.export({format:'jwk'}).x);
+  await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));
+  t.after(()=>s.close());
+  const base='http://127.0.0.1:'+s.address().port;
+  const req=async (path,opts)=>fetch(base+path,opts);
+  assert.equal((await req('/healthz')).status,200);
+  assert.equal((await req('/server.js')).status,404);
+  const master=randomBytes(32).toString('base64url');
+  const raw=await viewer('TR1-'+master);
+  assert.equal(raw,createHmac('sha256',master).update('token-rally:v1:web-view-v1').digest('base64url'));
+  assert.equal(await viewer('TRV1-'+raw),raw);
+  const id=await idFor(raw);
+  const ts=Date.now();
+  const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',Buffer.from(raw,'base64url'),iv);
+  c.setAAD(Buffer.from(ts+'.'+id));
+  const test={state:'paired',a:{name:'Red',icon:2,total:8100000000},b:{name:'Blue',icon:5,total:0}};
+  const box=Buffer.concat([iv,c.update(JSON.stringify(test).padEnd(512)),c.final(),c.getAuthTag()]).toString('base64url');
+  const body=ts+'.'+id+'.'+box;
+  const put=signature=>req('/api/board',{method:'PUT',body,headers:{'x-rally-signature':signature}});
+  const get=id=>req('/api/board',{method:'POST',headers:{'x-rally-view':id}});
+  assert.equal((await put('a'.repeat(86))).status,403);
+  const signature=sign(null,Buffer.from(body),privateKey).toString('base64url');
+  assert.equal((await put(signature)).status,204);
+  assert.equal((await put(signature)).status,409);
+  assert.equal((await get('0'.repeat(64))).status,404);
+  const result=await (await get(id)).json();
+  assert.deepEqual(await openBox(raw,result.box,result.time),test);
+  await assert.rejects(openBox(raw,result.box,result.time+1));
+});

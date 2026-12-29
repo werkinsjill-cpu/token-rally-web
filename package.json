@@ -1,0 +1,7 @@
+{
+  "name": "token-rally-web",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22 <25" },
+  "scripts": { "test": "node --test test.js", "start": "node server.js" }
+}
