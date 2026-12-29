@@ -44,11 +44,11 @@ function showEmpty(){
 function banner(data){
   const heading=document.querySelector('.banner small');
   if(personal){
-    heading.textContent='CODEX  /  LIFETIME TOKENS';
+    heading.textContent=access.personal?'LIFETIME TOKENS':'CODEX  /  LIFETIME TOKENS';
     el('sum').textContent=fmt(personal.tokens);
-    el('result').textContent='Whole account · Private · '+new Date(personal.checked).toLocaleString();
+    el('result').textContent=(access.personal?'Codex + Claude · ':'')+'Private · '+new Date(personal.checked).toLocaleString();
   }else if(access.personal){
-    heading.textContent='CODEX  /  LIFETIME TOKENS';
+    heading.textContent='LIFETIME TOKENS';
     el('sum').textContent='Updating…';
     el('result').textContent='Waiting for the tray app to check Codex.';
   }else{
@@ -98,6 +98,7 @@ function display(data,time){
   }
   const lead=b?(a.total===b.total?'Tied':a.name+' leads by '+fmt(a.total-b.total)):waiting?'Invite pending':'Waiting for scores';
   el('status').textContent=lead+'  ·  Encrypted  ·  Last host update '+new Date(time).toLocaleTimeString()+'  ·  Checks every minute';
+  if(access.personal)el('status').textContent+='  ·  Lifetime includes Codex across devices and enabled Claude usage on this PC.';
   el('board').hidden=el('lock').hidden=false;el('login').hidden=true;
 }
 async function read(route,auth){
